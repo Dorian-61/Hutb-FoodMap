@@ -49,7 +49,7 @@
 | `style.css` | 网页样式（响应式、开屏动画、标记与校门徽章样式） |
 | `script.js` | 主逻辑（地图、标记、云数据、评分评论、投稿审核、抽签） |
 | `config.js` | 云服务公开配置 |
-| `admin.local.example.js` | 管理员口令模板（复制为 `admin.local.js` 后填入自己的口令；`admin.local.js` 不提交） |
+| `admin.local.example.js` | 管理员口令与入口密钥模板（复制为 `admin.local.js` 后填入自己的口令和入口密钥；`admin.local.js` 不提交） |
 | `README.md` | 项目说明 |
 | `.gitignore` | Git 忽略规则 |
 
@@ -65,7 +65,7 @@
 
 审核后台的入口和口令属于维护者私密信息，不随仓库公开。本地部署时需要：
 
-1. 复制 `admin.local.example.js` 为 `admin.local.js` 并填入口令（该文件已被 `.gitignore` 忽略，不会上传到 GitHub）
+1. 复制 `admin.local.example.js` 为 `admin.local.js` 并填入口令与入口密钥（该文件已被 `.gitignore` 忽略，不会上传到 GitHub）
 2. 通过维护者自己的入口进入审核后台
 3. **待审核投稿**：通过时在迷你地图上选点或填写经纬度，确认后自动写入 `shops` 并标记为已通过；或直接拒绝
 4. **评论管理**：删除不当评论

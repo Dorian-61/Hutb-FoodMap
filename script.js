@@ -40,8 +40,22 @@ var CAMPUS_GATES = [
 // 各店铺的校友评分统计：{ shopId: { avg: "4.5", count: 3 } }
 var reviewStats = {};
 
-// 审核管理页的进入口令：从本机的 admin.local.js 读取（该文件不提交到 Git），仓库里没有真实口令
+// 审核管理页的进入口令与入口密钥：从本机的 admin.local.js 读取（该文件不提交到 Git），仓库里没有真实值
 var ADMIN_PASSWORD = window.ADMIN_PASSWORD || "";
+var ADMIN_ENTRY = window.ADMIN_ENTRY || "";
+
+// 判断当前地址是否带了正确的管理入口参数（?mgr=<ADMIN_ENTRY>）
+function isAdminEntryUrl() {
+    if (!ADMIN_ENTRY) return false;
+    var search = window.location.search || "";
+    var m = new RegExp("(^|[?&])mgr=([^&]*)").exec(search);
+    if (!m) return false;
+    try {
+        return decodeURIComponent(m[2]) === ADMIN_ENTRY;
+    } catch (e) {
+        return false;
+    }
+}
 
 // 地图对象
 var map;
@@ -108,8 +122,8 @@ window.onload = function () {
     // 开屏动画：地图从较小比例尺平滑放大到北校区中心，同时左侧列表滑出
     startOpeningAnimation();
 
-    // 地址带管理参数时进入审核管理页
-    if (/(^|[?&])admin(=|&|$)/.test(window.location.search || "")) {
+    // 地址带管理入口密钥时进入审核管理页
+    if (isAdminEntryUrl()) {
         openAdminPanel();
     }
 };
@@ -910,12 +924,12 @@ function openAdminPanel() {
     }
 }
 
-// 关闭管理面板并清理地址栏里的 admin 参数
+// 关闭管理面板并清理地址栏里的 mgr 入口参数
 function closeAdminPanel() {
     document.getElementById("admin-panel").style.display = "none";
     try {
         var params = new URLSearchParams(window.location.search);
-        params.delete("admin");
+        params.delete("mgr");
         var qs = params.toString();
         window.history.replaceState({}, document.title,
             window.location.pathname + (qs ? "?" + qs : ""));
