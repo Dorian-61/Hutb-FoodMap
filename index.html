@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>美食地图-Hutb北校区</title>
+    <link rel="stylesheet" href="style.css">
+    <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+</head>
+<body class="intro-prep intro-playing">
+    <!-- 开屏动画兜底：若脚本加载异常，最多 4 秒后也让左侧列表滑出、校门标记显示 -->
+    <script>
+        setTimeout(function () {
+            document.body.classList.remove("intro-prep", "intro-playing");
+        }, 4000);
+    </script>
+    <!-- 左侧：信息栏 -->
+    <div class="sidebar" id="sidebar">
+        <h1>🍜 美食地图-Hutb北校区</h1>
+        <p class="subtitle">湖南工商大学（北校区）</p>
+
+        <!-- 搜索框 -->
+        <div class="search-bar">
+            <input type="text" id="search-input" placeholder="🔍 搜索店铺名称…">
+        </div>
+
+        <!-- 功能按钮区 -->
+        <div class="action-bar">
+            <button id="btn-lottery" class="btn-primary btn-lottery">🎲 这顿吃什么？</button>
+            <button id="btn-add" class="btn-primary">➕ 上传美食点</button>
+        </div>
+
+        <!-- 分类筛选按钮，由 script.js 自动生成 -->
+        <div id="filter-buttons" class="filter-buttons"></div>
+
+        <!-- 商家列表，由 script.js 自动生成 -->
+        <div id="shop-list" class="shop-list"></div>
+
+        <div class="footer">
+            <p>数据由校友共同维护 🎉</p>
+            <p class="watermark">Created By Dorian Griffin ^^</p>
+        </div>
+    </div>
+
+    <!-- 折叠/展开按钮（位于列表与地图的分界线上） -->
+    <button id="toggle-sidebar" class="toggle-sidebar" aria-label="收起/展开列表" title="收起/展开列表">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <path d="M10 3 L5 8 L10 13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+    </button>
+
+    <!-- 右侧：地图容器 -->
+    <div id="map"></div>
+    <div class="map-attribution">校园轮廓数据 © OpenStreetMap contributors</div>
+
+    <!-- 上传弹窗 -->
+    <div id="modal-overlay" class="modal-overlay" style="display:none;">
+        <div class="modal">
+            <div class="modal-header">
+                <span class="modal-title">上传美食点</span>
+                <span class="modal-close" id="modal-close">×</span>
+            </div>
+            <div class="modal-body">
+                <p class="modal-tip">提交后需管理员审核通过才会显示在地图上</p>
+                <label>店名 <span class="required">*</span></label>
+                <input type="text" id="form-name" placeholder="如：张姐米粉">
+                <label>分类（可多选） <span class="required">*</span></label>
+                <div id="form-category" class="category-checks">
+                    <label class="cat-check"><input type="checkbox" value="正餐" checked><span>正餐</span></label>
+                    <label class="cat-check"><input type="checkbox" value="饮品"><span>饮品</span></label>
+                    <label class="cat-check"><input type="checkbox" value="夜宵"><span>夜宵</span></label>
+                    <label class="cat-check"><input type="checkbox" value="小吃"><span>小吃</span></label>
+                </div>
+                <label>大概位置（如：二食堂2楼）<span class="required">*</span></label>
+                <input type="text" id="form-location" placeholder="如：二食堂2楼 / 北门对面 / 后街">
+                <p class="modal-tip small">写清楚大概位置就行，审核通过后管理员会帮你定位到地图上</p>
+                <label>介绍 / 推荐菜</label>
+                <textarea id="form-desc" rows="2" placeholder="如：招牌牛肉粉，汤浓料足"></textarea>
+                <label>你的昵称 <span class="required">*</span></label>
+                <input type="text" id="form-nickname" placeholder="如：23级 小王">
+                <button id="btn-submit" class="btn-primary full">提交审核</button>
+                <p id="form-msg" class="form-msg"></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 详情横条（置顶显示，避免遮挡地图大头针） -->
+    <div id="detail-overlay" class="detail-overlay" style="display:none;">
+        <div class="detail-bar">
+            <div class="detail-head">
+                <span class="modal-title" id="detail-title">店铺详情</span>
+                <span class="modal-close" id="detail-close" title="关闭">×</span>
+            </div>
+            <div class="detail-bar-body">
+                <div class="detail-col detail-col-info">
+                    <div id="detail-info" class="detail-info"></div>
+
+                    <!-- 百度评分 与 校友评分 分开显示 -->
+                    <div class="rating-box">
+                        <div class="rating-item">
+                            <span class="rating-label">百度评分</span>
+                            <span class="rating-value" id="baidu-rating">—</span>
+                        </div>
+                        <div class="rating-item">
+                            <span class="rating-label">校友评分</span>
+                            <span class="rating-value alumni" id="alumni-rating">—</span>
+                            <span class="rating-count" id="alumni-count"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-col detail-col-form">
+                    <div class="review-form" id="review-form">
+                        <button type="button" class="review-toggle" id="review-toggle" aria-expanded="false">
+                            <span>✍️ 写校友评价</span>
+                            <span class="review-toggle-arrow">▾</span>
+                        </button>
+                        <div class="review-form-body">
+                            <div class="review-form-row">
+                                <input type="text" id="review-nickname" placeholder="你的昵称">
+                                <select id="review-rating">
+                                    <option value="5">5分</option>
+                                    <option value="4">4分</option>
+                                    <option value="3">3分</option>
+                                    <option value="2">2分</option>
+                                    <option value="1">1分</option>
+                                </select>
+                            </div>
+                            <textarea id="review-content" rows="2" placeholder="写下你的评价（口味、价格、推荐菜…）"></textarea>
+                            <button id="btn-review" class="btn-primary full">发表评价</button>
+                            <p id="review-msg" class="form-msg"></p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-col detail-col-reviews">
+                    <div class="review-list-title">💬 校友评论</div>
+                    <div id="review-list" class="review-list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 抽签弹窗：这顿吃什么？ -->
+    <div id="lottery-overlay" class="modal-overlay" style="display:none;">
+        <div class="modal lottery-modal">
+            <div class="modal-header">
+                <span class="modal-title">🎲 抽签 · 这顿吃什么？</span>
+                <span class="modal-close" id="lottery-close">×</span>
+            </div>
+            <div class="modal-body">
+                <!-- 第一步：选栏目 -->
+                <div id="lottery-pick">
+                    <p class="modal-tip">先选一个栏目，再开始抽签</p>
+                    <div id="lottery-categories" class="lottery-categories"></div>
+                    <p class="lottery-count" id="lottery-count"></p>
+                    <button id="btn-lottery-start" class="btn-primary full">开始抽签</button>
+                </div>
+
+                <!-- 第二步：抽签动画 + 结果 -->
+                <div id="lottery-stage" style="display:none;">
+                    <div class="lottery-slot" id="lottery-slot">？</div>
+                    <p class="lottery-desc" id="lottery-desc"></p>
+                    <div class="lottery-actions" id="lottery-actions" style="display:none;">
+                        <button id="btn-lottery-ok" class="btn-primary">好！</button>
+                        <button id="btn-lottery-again" class="btn-secondary">换一家！</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 审核管理面板（地址后加 ?admin 进入） -->
+    <div id="admin-panel" class="admin-panel" style="display:none;">
+        <div class="admin-header">
+            <div class="admin-title">🛠 审核管理</div>
+            <button id="admin-close" class="admin-close" title="关闭管理页">×</button>
+        </div>
+
+        <!-- 口令验证 -->
+        <div id="admin-login" class="admin-login">
+            <p class="modal-tip">输入管理口令进入审核后台</p>
+            <input type="password" id="admin-password" placeholder="管理口令">
+            <button id="btn-admin-login" class="btn-primary full">进入</button>
+            <p id="admin-login-msg" class="form-msg"></p>
+        </div>
+
+        <!-- 管理内容 -->
+        <div id="admin-main" class="admin-main" style="display:none;">
+            <div class="admin-tabs">
+                <button id="admin-tab-subs" class="admin-tab active">待审核投稿</button>
+                <button id="admin-tab-reviews" class="admin-tab">评论管理</button>
+            </div>
+            <div id="admin-subs" class="admin-content"></div>
+            <div id="admin-reviews" class="admin-content" style="display:none;"></div>
+        </div>
+    </div>
+
+    <!-- 审核上线：地图选点确定坐标 -->
+    <div id="approve-overlay" class="modal-overlay" style="display:none; z-index:1600;">
+        <div class="modal approve-modal">
+            <div class="modal-header">
+                <span class="modal-title">📍 定位并上线：<span id="approve-name"></span></span>
+                <span class="modal-close" id="approve-close">×</span>
+            </div>
+            <div class="modal-body">
+                <p class="modal-tip">在地图上点击店铺所在位置选点，或直接填写经纬度</p>
+                <div id="approve-map" class="approve-map"></div>
+                <div class="approve-coord">
+                    <input type="text" id="approve-lng" placeholder="经度，如 112.8847">
+                    <input type="text" id="approve-lat" placeholder="纬度，如 28.3141">
+                </div>
+                <p class="modal-tip small">坐标可在百度地图坐标拾取工具中查询：lbs.baidu.com/maptool/getpoint</p>
+                <p id="approve-msg" class="form-msg"></p>
+                <button id="btn-approve-confirm" class="btn-primary full">确认上线</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 百度地图 GL 版 JS API -->
+    <script src="https://api.map.baidu.com/api?type=webgl&v=1.0&ak=FLU8fMzRieA3aUDGsDSo5aKTN36wBLu6"></script>
+
+    <!-- WorkBuddy 云服务 SDK（CDN 版） -->
+    <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+
+    <!-- 我们的代码 -->
+    <script src="config.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>

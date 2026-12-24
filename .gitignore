@@ -1,0 +1,16 @@
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 依赖与临时文件
+node_modules/
+.tmp-pw/
+*.log
+*.tmp
+
+# 本地私密文件（如果要放自己的密钥，请放在这些文件里，不要提交）
+.env
+.env.*
+secrets.*
