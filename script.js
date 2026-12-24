@@ -40,21 +40,45 @@ var CAMPUS_GATES = [
 // 各店铺的校友评分统计：{ shopId: { avg: "4.5", count: 3 } }
 var reviewStats = {};
 
-// 审核管理页的进入口令与入口密钥：从本机的 admin.local.js 读取（该文件不提交到 Git），仓库里没有真实值
-var ADMIN_PASSWORD = window.ADMIN_PASSWORD || "";
-var ADMIN_ENTRY = window.ADMIN_ENTRY || "";
+// 审核管理页：admin.local.js 里只保存口令与入口密钥的 SHA-256 摘要，不保存明文
+var ADMIN_PASSWORD_HASH = String(window.ADMIN_PASSWORD_SHA256 || "").toLowerCase();
+var ADMIN_ENTRY_HASH = String(window.ADMIN_ENTRY_SHA256 || "").toLowerCase();
+// 摘要加盐（与 admin-tool.js 中保持一致）
+var SHA_SALT_PWD = "hutb-foodmap:pwd:";
+var SHA_SALT_ENTRY = "hutb-foodmap:entry:";
+var SHA_SALT_TOKEN = "hutb-foodmap:token:";
 
-// 判断当前地址是否带了正确的管理入口参数（?mgr=<ADMIN_ENTRY>）
-function isAdminEntryUrl() {
-    if (!ADMIN_ENTRY) return false;
-    var search = window.location.search || "";
-    var m = new RegExp("(^|[?&])mgr=([^&]*)").exec(search);
-    if (!m) return false;
-    try {
-        return decodeURIComponent(m[2]) === ADMIN_ENTRY;
-    } catch (e) {
-        return false;
+// 当前会话的管理令牌：登录成功后由口令派生并存入 sessionStorage，仅用于调用数据库管理函数
+var adminToken = "";
+
+// 计算字符串的 SHA-256（64 位十六进制小写）。crypto.subtle 只在 https / localhost 等安全上下文可用
+function sha256Hex(str) {
+    if (!window.crypto || !window.crypto.subtle) {
+        return Promise.reject(new Error("当前环境不支持安全校验"));
     }
+    return window.crypto.subtle
+        .digest("SHA-256", new TextEncoder().encode(str))
+        .then(function (buf) {
+            return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+                return ("0" + b.toString(16)).slice(-2);
+            }).join("");
+        });
+}
+
+// 判断当前地址是否带了正确的管理入口参数（?mgr=<入口密钥>），只比对摘要，不保存明文密钥
+function isAdminEntryUrl() {
+    if (!ADMIN_ENTRY_HASH) return Promise.resolve(false);
+    var m = /(^|[?&])mgr=([^&]*)/.exec(window.location.search || "");
+    if (!m) return Promise.resolve(false);
+    var raw;
+    try {
+        raw = decodeURIComponent(m[2]);
+    } catch (e) {
+        return Promise.resolve(false);
+    }
+    return sha256Hex(SHA_SALT_ENTRY + raw)
+        .then(function (hash) { return hash === ADMIN_ENTRY_HASH; })
+        .catch(function () { return false; });
 }
 
 // 地图对象
@@ -123,9 +147,9 @@ window.onload = function () {
     startOpeningAnimation();
 
     // 地址带管理入口密钥时进入审核管理页
-    if (isAdminEntryUrl()) {
-        openAdminPanel();
-    }
+    isAdminEntryUrl().then(function (ok) {
+        if (ok) openAdminPanel();
+    });
 };
 
 // ============================================
@@ -916,7 +940,8 @@ var approveMarker = null;
 // 打开管理面板
 function openAdminPanel() {
     document.getElementById("admin-panel").style.display = "flex";
-    if (sessionStorage.getItem("hutb_admin_ok") === "1") {
+    adminToken = sessionStorage.getItem("hutb_admin_token") || "";
+    if (adminToken) {
         showAdminMain();
     } else {
         document.getElementById("admin-login").style.display = "block";
@@ -936,23 +961,40 @@ function closeAdminPanel() {
     } catch (e) { /* 忽略 */ }
 }
 
-// 校验管理口令
-function handleAdminLogin() {
+// 校验管理口令：只比对摘要，口令本身不落盘；校验通过后派生出调用数据库管理函数的令牌
+async function handleAdminLogin() {
     var val = document.getElementById("admin-password").value;
     var msg = document.getElementById("admin-login-msg");
-    if (!ADMIN_PASSWORD) {
+    if (!ADMIN_PASSWORD_HASH) {
         msg.textContent = "未配置管理口令";
         msg.style.color = "#f56c6c";
         return;
     }
-    if (val !== ADMIN_PASSWORD) {
+    if (!window.crypto || !window.crypto.subtle) {
+        msg.textContent = "当前环境不支持安全校验，请用 https 地址打开";
+        msg.style.color = "#f56c6c";
+        return;
+    }
+    var hash = "";
+    try {
+        hash = await sha256Hex(SHA_SALT_PWD + val);
+    } catch (e) { hash = ""; }
+    if (hash !== ADMIN_PASSWORD_HASH) {
         msg.textContent = "口令不正确";
         msg.style.color = "#f56c6c";
         return;
     }
     msg.textContent = "";
     document.getElementById("admin-password").value = "";
-    sessionStorage.setItem("hutb_admin_ok", "1");
+    try {
+        adminToken = await sha256Hex(SHA_SALT_TOKEN + val);
+    } catch (e) { adminToken = ""; }
+    if (!adminToken) {
+        msg.textContent = "当前环境不支持安全校验，请用 https 地址打开";
+        msg.style.color = "#f56c6c";
+        return;
+    }
+    sessionStorage.setItem("hutb_admin_token", adminToken);
     showAdminMain();
 }
 
@@ -988,11 +1030,10 @@ async function loadAdminSubmissions() {
     var box = document.getElementById("admin-subs");
     box.innerHTML = '<p class="admin-empty">加载中…</p>';
 
-    var { data, error } = await cloud.database
-        .from("submissions")
-        .select("*")
-        .eq("status", "pending")
-        .order("created_at", { ascending: false });
+    // 匿名已无权直接读取 submissions，改为调用带管理令牌的数据库函数
+    var { data, error } = await cloud.database.rpc("admin_list_submissions", {
+        p_token: adminToken
+    });
 
     if (error) {
         box.innerHTML = '<p class="admin-empty">加载失败，请重试</p>';
@@ -1039,13 +1080,13 @@ async function loadAdminSubmissions() {
 async function rejectSubmission(sub, btn) {
     if (btn) { btn.disabled = true; btn.textContent = "处理中…"; }
 
-    var { data, error } = await cloud.database
-        .from("submissions")
-        .update({ status: "rejected" })
-        .eq("id", sub.id)
-        .select();
+    // 匿名已无权直接更新 submissions，改为调用带管理令牌的数据库函数
+    var { data, error } = await cloud.database.rpc("admin_reject_submission", {
+        p_token: adminToken,
+        p_id: sub.id
+    });
 
-    if (error || !data || data.length === 0) {
+    if (error || data !== true) {
         alert("拒绝失败，请重试");
         if (btn) { btn.disabled = false; btn.textContent = "✖ 拒绝"; }
         return;
@@ -1130,37 +1171,23 @@ async function confirmApprove() {
     btn.disabled = true;
     btn.textContent = "提交中…";
 
-    // 1. 写入店铺表
-    var { data: insData, error: insErr } = await cloud.database
-        .from("shops")
-        .insert({
-            name: approveSub.name,
-            category: approveSub.category,
-            lng: lng,
-            lat: lat,
-            desc_text: approveSub.desc_text || "",
-            baidu_rating: null,
-            is_canteen: false
-        })
-        .select();
+    // 匿名已无权直接写 shops / 改 submissions，改为调用带管理令牌的数据库函数：
+    // 一次完成「写入店铺表 + 把投稿标记为已通过」，返回新店铺 id
+    var { data: newShopId, error: rpcErr } = await cloud.database.rpc("admin_approve_submission", {
+        p_token: adminToken,
+        p_id: approveSub.id,
+        p_lng: lng,
+        p_lat: lat
+    });
 
-    if (insErr || !insData || insData.length === 0) {
+    if (rpcErr || newShopId === null || newShopId === undefined) {
         msg.textContent = "上线失败，请重试";
         msg.style.color = "#f56c6c";
         btn.disabled = false;
         btn.textContent = "确认上线";
-        console.error(insErr);
+        console.error(rpcErr);
         return;
     }
-
-    // 2. 把投稿改为已通过
-    var { error: updErr } = await cloud.database
-        .from("submissions")
-        .update({ status: "approved" })
-        .eq("id", approveSub.id)
-        .select();
-
-    if (updErr) console.error("更新投稿状态失败:", updErr);
 
     closeApprove();
     await loadShops();
@@ -1214,13 +1241,13 @@ async function deleteReview(review, btn) {
     if (!window.confirm("确定删除这条评论吗？删除后无法恢复")) return;
     if (btn) { btn.disabled = true; btn.textContent = "删除中…"; }
 
-    var { data, error } = await cloud.database
-        .from("reviews")
-        .delete()
-        .eq("id", review.id)
-        .select();
+    // 匿名已无权直接删除评论，改为调用带管理令牌的数据库函数
+    var { data, error } = await cloud.database.rpc("admin_delete_review", {
+        p_token: adminToken,
+        p_id: review.id
+    });
 
-    if (error || !data || data.length === 0) {
+    if (error || data !== true) {
         alert("删除失败，请重试");
         if (btn) { btn.disabled = false; btn.textContent = "🗑 删除这条评论"; }
         return;
