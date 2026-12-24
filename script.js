@@ -40,8 +40,8 @@ var CAMPUS_GATES = [
 // 各店铺的校友评分统计：{ shopId: { avg: "4.5", count: 3 } }
 var reviewStats = {};
 
-// 审核管理页（地址后面加 ?admin 进入）的进入密码，可自行修改
-var ADMIN_PASSWORD = "666888";
+// 审核管理页的进入口令：从本机的 admin.local.js 读取（该文件不提交到 Git），仓库里没有真实口令
+var ADMIN_PASSWORD = window.ADMIN_PASSWORD || "";
 
 // 地图对象
 var map;
@@ -108,7 +108,7 @@ window.onload = function () {
     // 开屏动画：地图从较小比例尺平滑放大到北校区中心，同时左侧列表滑出
     startOpeningAnimation();
 
-    // 地址带 ?admin 时进入审核管理页
+    // 地址带管理参数时进入审核管理页
     if (/(^|[?&])admin(=|&|$)/.test(window.location.search || "")) {
         openAdminPanel();
     }
@@ -893,7 +893,7 @@ function acceptLottery() {
 }
 
 // ============================================
-// 审核管理页（地址后加 ?admin 进入）
+// 审核管理页
 // ============================================
 var approveSub = null;
 var approveMap = null;
@@ -926,6 +926,11 @@ function closeAdminPanel() {
 function handleAdminLogin() {
     var val = document.getElementById("admin-password").value;
     var msg = document.getElementById("admin-login-msg");
+    if (!ADMIN_PASSWORD) {
+        msg.textContent = "未配置管理口令";
+        msg.style.color = "#f56c6c";
+        return;
+    }
     if (val !== ADMIN_PASSWORD) {
         msg.textContent = "口令不正确";
         msg.style.color = "#f56c6c";
